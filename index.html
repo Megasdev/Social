@@ -1254,24 +1254,12 @@ a { color: inherit; text-decoration: none; }
       <button class="icon-circle" onclick="closeModal('modalAuth')">×</button>
     </div>
     <p id="authReasonTxt" style="font-size:13.5px;color:var(--text-sec);margin-bottom:18px;">
-      Acesse sua conta para publicar, enviar mensagens diretas, editar seu perfil e gerenciar comunidades.
+      É obrigatório entrar com sua conta Google para publicar, curtir, comentar, enviar mensagens diretas ou participar de comunidades.
     </p>
     <button class="btn-google" id="btnGoogleAuth" onclick="handleGoogleSignIn()">
       <svg viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"/><path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"/><path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
       <span id="btnGoogleLbl">Continuar com Google</span>
     </button>
-
-    <div id="localAuthBox" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
-      <div style="font-size:12px;color:var(--text-sec);font-weight:700;margin-bottom:10px;text-transform:uppercase;letter-spacing:0.05em;">
-        Ou criar / acessar perfil direto
-      </div>
-      <div class="field"><label>Seu Nome</label><input type="text" class="input" id="locName" placeholder="Ex: Rafael Costa" /></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <div class="field"><label>Usuário (@)</label><input type="text" class="input" id="locHandle" placeholder="rafaelcosta" /></div>
-        <div class="field"><label>E-mail</label><input type="email" class="input" id="locEmail" placeholder="voce@email.com" onkeydown="if(event.key==='Enter') finishLocalSignIn()" /></div>
-      </div>
-      <button class="pill-btn pill-btn-solid" style="width:100%;" onclick="finishLocalSignIn()">Entrar na Plataforma →</button>
-    </div>
     <div id="authErrBox" style="display:none;margin-top:12px;font-size:12.5px;color:var(--danger);background:var(--danger-bg);padding:10px;border-radius:10px;"></div>
   </div>
 </div>
@@ -2148,12 +2136,12 @@ document.addEventListener("keydown", e => {
 });
 
 // =========================================================================
-// 5. AUTHENTICATION (GOOGLE FIREBASE + DIRECT PROFILE CREATION)
+// 5. AUTHENTICATION (STRICT GOOGLE FIREBASE ONLY — NO GUEST/LOCAL BYPASS)
 // =========================================================================
 window.requireAuth = function(fn, reason = "") {
-  if (currentUser) return fn();
+  if (currentUser && currentUser.mode === "firebase") return fn();
   pendingAction = fn;
-  document.getElementById("authReasonTxt").textContent = reason || "Entre na sua conta para publicar, enviar mensagens diretas ou criar comunidades.";
+  document.getElementById("authReasonTxt").textContent = reason || "É obrigatório entrar com sua conta Google para publicar ou interagir no NEXO.";
   document.getElementById("authErrBox").style.display = "none";
   openModal("modalAuth");
 };
@@ -2162,13 +2150,13 @@ window.handleGoogleSignIn = async function() {
   const errEl = document.getElementById("authErrBox");
   errEl.style.display = "none";
   if (!IS_FIREBASE_READY || !fbAuth || !fbMod.GoogleAuthProvider) {
-    document.getElementById("locName")?.focus();
-    toast("Preencha seu nome abaixo ou configure as chaves Firebase no código");
+    errEl.textContent = "Login com Google ainda não configurado neste domínio: insira as chaves do seu projeto Firebase em FIREBASE_CONFIG no arquivo index.html.";
+    errEl.style.display = "block";
     return;
   }
   const btn = document.getElementById("btnGoogleAuth");
   const lbl = document.getElementById("btnGoogleLbl");
-  btn.disabled = true; lbl.textContent = "Conectando...";
+  btn.disabled = true; lbl.textContent = "Conectando com Google...";
   try {
     const provider = new fbMod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
@@ -2201,37 +2189,6 @@ window.handleGoogleSignIn = async function() {
   } finally {
     btn.disabled = false; lbl.textContent = "Continuar com Google";
   }
-};
-
-window.finishLocalSignIn = function() {
-  const name = document.getElementById("locName").value.trim();
-  const handleRaw = document.getElementById("locHandle").value.trim();
-  const email = document.getElementById("locEmail").value.trim().toLowerCase();
-  if (!name) return toast("Informe seu nome");
-  const cleanEmail = email && email.includes("@") ? email : `${name.toLowerCase().replace(/[^a-z0-9]/g, "")}@nexo.local`;
-  const handle = (handleRaw || cleanEmail.split("@")[0]).toLowerCase().replace(/[^a-z0-9_]/g, "") || "usuario";
-  const uid = "u_" + btoa(unescape(encodeURIComponent(cleanEmail))).replace(/[^a-zA-Z0-9]/g, "").slice(0, 14);
-  const existing = db.users[uid] || {};
-  const user = {
-    uid,
-    name: existing.name || name,
-    handle: existing.handle || handle,
-    email: cleanEmail,
-    avatar: existing.avatar || "",
-    banner: existing.banner || "",
-    bannerPreset: existing.bannerPreset || "noir",
-    headline: existing.headline || "",
-    bio: existing.bio || "",
-    location: existing.location || "",
-    website: existing.website || "",
-    verified: true,
-    followers: existing.followers || [],
-    following: existing.following || ["u_helena", "u_mateus"],
-    bannerAd: existing.bannerAd || { enabled: false, badge: "DESTAQUE", title: "", sub: "", cta: "Acessar ↗", url: "" },
-    joined: existing.joined || new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" }),
-    mode: "local"
-  };
-  completeLogin(user);
 };
 
 function completeLogin(user) {
@@ -2765,9 +2722,11 @@ function buildInteractiveComposerHTML(target = "inline") {
 }
 
 window.expandInlineComposer = function() {
-  composerExpanded = true;
-  renderCenter();
-  setTimeout(() => document.getElementById("compTa_inline")?.focus(), 30);
+  requireAuth(() => {
+    composerExpanded = true;
+    renderCenter();
+    setTimeout(() => document.getElementById("compTa_inline")?.focus(), 30);
+  }, "Entre com sua conta Google para escrever no feed.");
 };
 window.collapseInlineComposer = function() {
   composerExpanded = false;
@@ -3070,9 +3029,11 @@ window.voteOnPoll = function(postId, optId) {
 };
 
 window.toggleQuickReply = function(id) {
-  quickReplyPostId = quickReplyPostId === id ? null : id;
-  renderCenter();
-  if (quickReplyPostId) setTimeout(() => document.getElementById("qReplyInp_" + id)?.focus(), 30);
+  requireAuth(() => {
+    quickReplyPostId = quickReplyPostId === id ? null : id;
+    renderCenter();
+    if (quickReplyPostId) setTimeout(() => document.getElementById("qReplyInp_" + id)?.focus(), 30);
+  }, "Entre com sua conta Google para comentar.");
 };
 window.submitQuickReply = function(postId) {
   requireAuth(() => {
@@ -5785,17 +5746,11 @@ if (IS_FIREBASE_READY && fbAuth && fbMod.onAuthStateChanged) {
       syncCurrentUserIntoDirectory();
       ensureUserSeedDMs();
       renderAll();
+    } else {
+      currentUser = null;
+      renderAll();
     }
   });
-} else {
-  try {
-    const s = localStorage.getItem(USER_KEY);
-    if (s) {
-      currentUser = JSON.parse(s);
-      syncCurrentUserIntoDirectory();
-      ensureUserSeedDMs();
-    }
-  } catch {}
 }
 
 renderAll();
